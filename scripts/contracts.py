@@ -6,18 +6,16 @@ from __future__ import annotations
 from typing import Any, TypedDict
 
 NOTE_REQUIRED_SECTIONS: tuple[str, ...] = (
-    "核心信息",
-    "原文摘要翻译",
-    "创新点",
-    "一句话总结",
-    "研究问题",
-    "数据与任务定义",
-    "方法主线",
-    "关键结果",
-    "深度分析",
-    "局限",
-    "我的笔记",
-    "引用",
+    "Abstract",
+    "1. Research Problem and Background",
+    "2. Core Method",
+    "3. Training and Data",
+    "4. Resources Required for Reproduction",
+    "5. Experimental Setup and Main Results",
+    "6. Ablation Studies and Additional Analyses",
+    "7. Result Reliability and Personal Evaluation",
+    "8. Transferable Insights",
+    "9. Summary",
 )
 
 PAPER_TYPE_VALUES: tuple[str, ...] = (

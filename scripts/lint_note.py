@@ -322,7 +322,18 @@ def find_missing_sections(text: str) -> list[str]:
 
 def front_matter_order_warnings(text: str) -> list[str]:
     warnings: list[str] = []
-    required_order = ["## 原文摘要翻译", "## 创新点", "## 一句话总结"]
+    required_order = [
+        "## Abstract",
+        "## 1. Research Problem and Background",
+        "## 2. Core Method",
+        "## 3. Training and Data",
+        "## 4. Resources Required for Reproduction",
+        "## 5. Experimental Setup and Main Results",
+        "## 6. Ablation Studies and Additional Analyses",
+        "## 7. Result Reliability and Personal Evaluation",
+        "## 8. Transferable Insights",
+        "## 9. Summary",
+    ]
     positions = []
     for section in required_order:
         idx = text.find(section)
@@ -1412,6 +1423,12 @@ def has_reference_entry(text: str) -> bool:
 
 def inspect_substantive_content(text: str) -> list[dict[str, object]]:
     issues: list[dict[str, object]] = []
+    if "## 1. Research Problem and Background" in text:
+        for section in REQUIRED_SECTIONS:
+            content = normalized_section_content(section_body(text, section))
+            if is_placeholder_like(content):
+                issues.append(issue(section, "section_empty_shell", "error", content or section))
+        return issues
     for section in REQUIRED_SECTIONS:
         body = section_body(text, section)
         content = normalized_section_content(body)

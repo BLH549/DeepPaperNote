@@ -2399,8 +2399,10 @@ def enrich_metadata(record: dict[str, Any]) -> dict[str, Any]:
 
 def runtime_config() -> dict[str, Any]:
     return {
-        "obsidian_vault": env_config_value("DEEPPAPERNOTE_OBSIDIAN_VAULT"),
-        "papers_dir": env_config_value("DEEPPAPERNOTE_PAPERS_DIR", default="Research/Papers"),
+        "obsidian_vault": env_config_value(
+            "DEEPPAPERNOTE_OBSIDIAN_VAULT", default="D:/paper"
+        ),
+        "papers_dir": env_config_value("DEEPPAPERNOTE_PAPERS_DIR", default="."),
         "output_dir": env_config_value("DEEPPAPERNOTE_OUTPUT_DIR", default="tmp/DeepPaperNote"),
         "workspace_output_dir": env_config_value(
             "DEEPPAPERNOTE_WORKSPACE_OUTPUT_DIR",
@@ -2986,7 +2988,7 @@ def is_probable_paper_folder(path: Path) -> bool:
 
 def existing_domain_dirs(config: dict[str, Any]) -> list[str]:
     output_mode, root_path = resolve_note_output_mode(config)
-    papers_dir = str(config.get("papers_dir", "Research/Papers")).strip() or "Research/Papers"
+    papers_dir = str(config.get("papers_dir", ".")).strip() or "."
     base_dir = root_path / Path(papers_dir) if output_mode == "obsidian" else root_path
     if not base_dir.exists() or not base_dir.is_dir():
         return []
@@ -3048,7 +3050,10 @@ def resolve_domain_subdir(
                 best_score = score
         if best_name and best_score > 0:
             return best_name
-    return label
+    # Personal-vault default: keep one paper per folder directly under the
+    # configured vault root.  Callers can still provide an explicit subdir
+    # when domain grouping is desired.
+    return ""
 
 
 def resolve_obsidian_note_path(
@@ -3065,7 +3070,7 @@ def resolve_obsidian_note_path(
         return bool(prefix) and parts[: len(prefix)] == prefix
 
     output_mode, root_path = resolve_note_output_mode(config)
-    papers_dir = str(config.get("papers_dir", "Research/Papers")).strip() or "Research/Papers"
+    papers_dir = str(config.get("papers_dir", ".")).strip() or "."
     papers_dir_parts = safe_relative_path_parts(papers_dir, "papers_dir")
     relative_dir = path_from_parts(papers_dir_parts) if output_mode == "obsidian" else Path()
     if subdir:
