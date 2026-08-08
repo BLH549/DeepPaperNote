@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import io
 import re
+import statistics
 from pathlib import Path
 
 from common import (
@@ -612,11 +613,74 @@ def _clip_to_page(
     return (x0, y0, x1, y1)
 
 
+def _infer_column_layout(page) -> dict:
+    """Infer a conservative one/two-column layout from text block geometry."""
+    page_rect = page.rect
+    blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE).get("blocks", [])
+    text_boxes = [
+        tuple(block.get("bbox", ()))
+        for block in blocks
+        if block.get("type") == 0
+        and len(tuple(block.get("bbox", ()))) == 4
+        and (tuple(block.get("bbox", ()))[2] - tuple(block.get("bbox", ()))[0])
+        < (page_rect.x1 - page_rect.x0) * 0.78
+    ]
+    if len(text_boxes) < 4:
+        return {"layout": "single_column", "bounds": [(page_rect.x0, page_rect.x1)]}
+
+    page_width = page_rect.x1 - page_rect.x0
+    midpoint = page_rect.x0 + page_width / 2.0
+    left = [b for b in text_boxes if (b[0] + b[2]) / 2.0 < midpoint]
+    right = [b for b in text_boxes if (b[0] + b[2]) / 2.0 >= midpoint]
+    if len(left) < 2 or len(right) < 2:
+        return {"layout": "single_column", "bounds": [(page_rect.x0, page_rect.x1)]}
+
+    # A few equations, labels, or clipped wide objects may touch the gutter.
+    # Robust medians avoid letting one such block collapse an otherwise clear
+    # two-column layout.
+    left_edge = statistics.median(b[2] for b in left)
+    right_edge = statistics.median(b[0] for b in right)
+    gutter = right_edge - left_edge
+    if gutter < max(12.0, page_width * 0.025):
+        return {"layout": "single_column", "bounds": [(page_rect.x0, page_rect.x1)]}
+    return {
+        "layout": "two_columns",
+        "bounds": [(page_rect.x0, left_edge), (right_edge, page_rect.x1)],
+        "gutter": gutter,
+    }
+
+
+def _column_for_bbox(bbox: tuple[float, float, float, float], layout: dict) -> int | str:
+    """Return the column containing a bbox, or full_width for spanning content."""
+    x0, _, x1, _ = bbox
+    bounds = layout.get("bounds", [])
+    if layout.get("layout") != "two_columns" or len(bounds) != 2:
+        return 0
+    if x0 <= bounds[0][0] + 2 and x1 >= bounds[1][1] - 2:
+        return "full_width"
+    overlaps = [max(0.0, min(x1, b[1]) - max(x0, b[0])) for b in bounds]
+    if overlaps[0] > 0 and overlaps[1] > 0:
+        return "full_width"
+    return 0 if overlaps[0] >= overlaps[1] else 1
+
+
+def _restrict_bbox_to_column(
+    bbox: tuple[float, float, float, float], layout: dict, column_id: int | str
+) -> tuple[float, float, float, float]:
+    bounds = layout.get("bounds", [])
+    if column_id in ("full_width", None) or not bounds or not isinstance(column_id, int):
+        return bbox
+    x0, y0, x1, y1 = bbox
+    left, right = bounds[column_id]
+    return (max(x0, left), y0, min(x1, right), y1)
+
+
 def _estimate_figure_bbox_above_caption(
     page,
     caption_anchor: dict,
     prev_anchor: dict | None,
     page_rect,
+    layout: dict | None = None,
 ) -> tuple[float, float, float, float] | None:
     """Estimate the bounding box of the figure that lives ABOVE its caption.
 
@@ -637,8 +701,13 @@ def _estimate_figure_bbox_above_caption(
     draw_rects = _collect_drawing_rects(page)
     all_rects = img_rects + draw_rects
 
+    layout = layout or {"layout": "single_column", "bounds": [(page_rect.x0, page_rect.x1)]}
+    caption_column = caption_anchor.get("column_id", 0)
     relevant: list[tuple[float, float, float, float]] = []
     for r in all_rects:
+        object_column = _column_for_bbox(r, layout)
+        if caption_column != "full_width" and object_column not in (caption_column, "full_width"):
+            continue
         ry_mid = (r[1] + r[3]) / 2.0
         if upper_bound <= ry_mid <= caption_y_top + 5:
             clipped_y1 = min(r[3], caption_y_top - 2.0)
@@ -685,6 +754,7 @@ def _estimate_figure_bbox_above_caption(
         y1 = caption_y_top - 2.0
 
     bbox = _clip_to_page((x0, y0, x1, y1), page_rect)
+    bbox = _restrict_bbox_to_column(bbox, layout, caption_column)
     bbox = (bbox[0], bbox[1], bbox[2], min(bbox[3], caption_y_top - 1.0))
     width = bbox[2] - bbox[0]
     height = bbox[3] - bbox[1]
@@ -1119,6 +1189,9 @@ def extract_figure_regions(
         return []
 
     page_rect = page.rect
+    layout = _infer_column_layout(page)
+    for anchor in anchors:
+        anchor["column_id"] = _column_for_bbox(tuple(anchor["bbox"]), layout)
     assets: list[dict] = []
     used_filenames: set[str] = set()
 
@@ -1138,13 +1211,26 @@ def extract_figure_regions(
             if bbox is None:
                 # Fall back to the figure-shape estimator in case the table is
                 # actually rendered as an embedded image.
-                bbox = _estimate_figure_bbox_above_caption(page, anchor, prev_anchor, page_rect)
+                bbox = _estimate_figure_bbox_above_caption(
+                    page, anchor, prev_anchor, page_rect, layout
+                )
         else:
-            bbox = _estimate_figure_bbox_above_caption(page, anchor, prev_anchor, page_rect)
+            bbox = _estimate_figure_bbox_above_caption(
+                page, anchor, prev_anchor, page_rect, layout
+            )
             if bbox is None:
                 bbox = _estimate_table_bbox(page, anchor, prev_anchor, next_anchor, page_rect)
 
         if bbox is None:
+            continue
+
+        # Table walkers and fallback estimators may inspect page-wide rows or
+        # drawings.  Apply the same-column boundary once more before rendering
+        # so a two-column crop cannot cross the gutter.
+        bbox = _restrict_bbox_to_column(
+            bbox, layout, anchor.get("column_id", 0)
+        )
+        if bbox[2] - bbox[0] < MIN_FIGURE_WIDTH_PT:
             continue
 
         label = anchor["label"]
@@ -1175,6 +1261,8 @@ def extract_figure_regions(
                 "page_number": page_number,
                 "label": label,
                 "kind": kind,
+                "column_id": anchor.get("column_id", 0),
+                "column_layout": layout.get("layout", "single_column"),
                 "caption_text": normalize_whitespace(anchor["line_text"]),
                 "filename": filename,
                 "path": str(output_path),
@@ -1265,6 +1353,8 @@ def main() -> None:
                     "ocr_used": extraction_method == "ocr",
                     "image_count": len(page_images),
                     "figure_count": len(page_figures),
+                    "column_layout": _infer_column_layout(page),
+                    "caption_count": len(_find_caption_blocks(page)),
                     "page_preview_path": page_preview_path,
                     "page_text": text or ocr_text,
                     "text_preview": (text or ocr_text)[:240],
