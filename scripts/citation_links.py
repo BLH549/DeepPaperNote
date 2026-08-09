@@ -300,7 +300,7 @@ def build_vault_note_index(config: dict[str, Any]) -> dict[str, Any]:
     if vault_path is None:
         return {"status": "vault_unavailable", "notes": []}
 
-    papers_dir = str(config.get("papers_dir", "Research/Papers")).strip() or "Research/Papers"
+    papers_dir = str(config.get("papers_dir", ".")).strip() or "."
     base_dir = (vault_path / Path(papers_dir)).resolve()
     try:
         base_dir.relative_to(vault_path)

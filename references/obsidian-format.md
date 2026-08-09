@@ -15,7 +15,7 @@ Default file name:
 - sanitized English title with underscores
 - default note layout is folder-per-paper:
   - `<领域>/<paper_slug>/<paper_slug>.md`
-  - `<领域>/<paper_slug>/images/...`
+- `<paper_title>/images/...` under the personal default vault `D:/paper`
 - when deciding `<领域>`, prefer matching an existing first-level domain folder under the user's papers directory
 - domain routing uses the editable taxonomy in `references/domain_rules.yaml`: application domains are checked before fallback method domains
 - reuse existing first-level folders conservatively; method-only evidence should not force reuse of an unrelated application folder
@@ -112,7 +112,7 @@ Prefer an Obsidian embed, or use a Markdown image embed when that is the availab
 The embed must be followed immediately by exactly one italic caption line:
 
 ```md
-![[Research/Papers/DeepPaperNote/paper_slug/images/page_003_img_01.png]]
+![[paper_title/images/page_003_img_01.png]]
 *论文原图编号：Fig. 2。数据生成流程图。这里插入是因为它最能帮助理解方法主线。*
 ```
 

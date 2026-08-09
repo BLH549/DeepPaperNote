@@ -130,6 +130,19 @@ Local-library-first rule:
 
 ## Output Rules
 
+Personal-vault save contract: by default, save every paper directly under
+`D:/paper` using one folder per paper:
+
+```text
+D:/paper/<paper-title>/<paper-title>.md
+D:/paper/<paper-title>/images/
+```
+
+Do not default to `Research/Papers` or another domain subdirectory. An
+explicit user-provided vault or subdirectory may override this contract.
+The paper-local `images/` directory must be created during formal save even
+when no image is ultimately inserted.
+
 Formal Save states:
 
 | Save Target state | Required action |
